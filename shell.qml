@@ -15,6 +15,64 @@ ShellRoot {
 
     property string historyOutput: ""
     property int activeCount: notifModel.count
+    property bool initialLoadDone: false
+    property var dismissedIds: ({})
+
+    function formatTime(timestamp) {
+        if (!timestamp || timestamp === 0) return "Earlier";
+        const diff = Math.floor((Date.now() - timestamp) / 1000);
+        if (diff < 10) return "now";
+        if (diff < 60) return diff + "s ago";
+        if (diff < 3600) return Math.floor(diff / 60) + "m ago";
+        if (diff < 86400) return Math.floor(diff / 3600) + "h ago";
+        return Math.floor(diff / 86400) + "d ago";
+    }
+
+    function getIcon(appName, iconName, summary, body) {
+        const a = (appName || "").toLowerCase();
+        const i = (iconName || "").toLowerCase();
+        const s = (summary || "").toLowerCase();
+        const b = (body || "").toLowerCase();
+        const combined = a + "|" + i + "|" + s + "|" + b;
+        
+        if (combined.indexOf("snapchat") !== -1) {
+            console.log("[ICON_DEBUG] Snapchat Match! App:", a, "Summary:", s);
+        }
+
+        if (/snapchat/i.test(combined)) return "";
+        if (/facebook/i.test(combined)) return "";
+        if (/whatsapp/i.test(combined)) return "󰖣";
+        if (/firefox/i.test(combined))  return "󰈹";
+        if (/discord/i.test(combined))  return "󰙯";
+        if (/spotify/i.test(combined))  return "󰓇";
+        if (/telegram/i.test(combined)) return "󰔁";
+        if (/slack/i.test(combined))    return "󰒱";
+        if (/reddit/i.test(combined))   return "";
+        if (/instagram/i.test(combined)) return "";
+        if (/github/i.test(combined))   return "";
+        if (/google/i.test(combined))   return "";
+        if (/slack/i.test(combined))    return "󰒱";
+        if (/messages/i.test(combined)) return "󰵅";
+        if (/(terminal|foot|kitty)/i.test(combined)) return "󰆍";
+        if (/(mail|outlook|thunderbird)/i.test(combined)) return "󰇰";
+        if (/calendar/i.test(combined)) return "󰃭";
+        
+        return "󰂚"; 
+    }
+
+    Timer {
+        interval: 30000
+        running: true
+        repeat: true
+        onTriggered: {
+            for (let i = 0; i < notifModel.count; i++) {
+                const item = notifModel.get(i);
+                if (item.timestamp > 0) {
+                    notifModel.setProperty(i, "time", formatTime(item.timestamp));
+                }
+            }
+        }
+    }
 
     QtObject {
         id: theme
@@ -23,6 +81,7 @@ ShellRoot {
         property color foreground: "#cdd6f4"
         property color subtext: "#bac2de"
         property color surface: "#1e1e2e"
+        property color border: "#a3850e"
 
         function load() {
             themeLoader.running = false
@@ -52,6 +111,7 @@ ShellRoot {
                     theme.foreground = colors.foreground || "#cdd6f4"
                     theme.subtext = colors.color7 || "#bac2de"
                     theme.surface = colors.color8 || "#1e1e2e"
+                    theme.border = colors.color2 || colors.accent || "#a3850e"
                 } catch (e) {
                     console.error("Failed to parse theme colors:", e)
                 }
@@ -102,40 +162,75 @@ ShellRoot {
         }
 
         onRunningChanged: {
-            if (!running && historyOutput.length > 0) {
+            if (!running) {
+                if (historyOutput.length > 0) {
+                    try {
+                        const list = JSON.parse(historyOutput)
+                        const historyIds = {}
+                        let modelIds = {}
 
-                try {
-
-                    const list = JSON.parse(historyOutput)
-
-                    const existingIds = {}
-
-                    for (let i = 0; i < notifModel.count; i++) {
-                        existingIds[notifModel.get(i).makoId] = true
-                    }
-
-                    for (const item of list) {
-
-                        if (!existingIds[item.id]) {
-
-                            notifModel.insert(0, {
-                                "makoId": item.id,
-                                "summary": item.summary || "",
-                                "body": item.body || "",
-                                "appName": item.app_name || "",
-                                "time": "now"
-                            })
+                        // Map history IDs
+                        for (let i = 0; i < list.length; i++) {
+                            historyIds[list[i].id] = list[i]
                         }
-                    }
 
-                    while (notifModel.count > 50) {
-                        notifModel.remove(notifModel.count - 1)
-                    }
+                        // Map current model IDs
+                        for (let i = 0; i < notifModel.count; i++) {
+                            const makoId = notifModel.get(i).makoId
+                            modelIds[makoId] = i
+                        }
 
-                } catch (e) {
-                    console.error("Failed to parse Mako history:", e)
+                        // Remove notifications no longer in history
+                        for (let i = notifModel.count - 1; i >= 0; i--) {
+                            const makoId = notifModel.get(i).makoId
+                            if (!historyIds[makoId]) {
+                                notifModel.remove(i)
+                            }
+                        }
+
+                        // Update existing IDs after removal
+                        modelIds = {}
+                        for (let i = 0; i < notifModel.count; i++) {
+                            modelIds[notifModel.get(i).makoId] = i
+                        }
+
+                        // Add new notifications from history (iterate backwards to maintain order)
+                        for (let i = list.length - 1; i >= 0; i--) {
+                            const item = list[i]
+                            if (dismissedIds[item.id]) continue;
+                            
+                            if (modelIds[item.id] === undefined) {
+                                const ts = initialLoadDone ? Date.now() : 0
+                                notifModel.insert(0, {
+                                    "makoId": item.id,
+                                    "summary": item.summary || "",
+                                    "body": item.body || "",
+                                    "appName": item.app_name || "",
+                                    "appIcon": item.app_icon || "",
+                                    "timestamp": ts,
+                                    "time": formatTime(ts)
+                                })
+                            }
+                        }
+
+                        while (notifModel.count > 100) {
+                            notifModel.remove(notifModel.count - 1)
+                        }
+
+                    } catch (e) {
+                        console.error("Failed to parse Mako history:", e)
+                    }
                 }
+                initialLoadDone = true
             }
+        }
+    }
+
+    Process {
+        id: makoInvoke
+        function invoke(id) {
+            command = ["makoctl", "invoke", "-i", id]
+            running = true
         }
     }
 
@@ -183,16 +278,16 @@ ShellRoot {
             id: mainCard
 
             width: 420
-            height: 560
+            height: 800
 
             anchors.centerIn: parent
 
             radius: 15
 
-            color: Qt.rgba(theme.background.r, theme.background.g, theme.background.b, 0.8)
+            color: Qt.rgba(theme.background.r, theme.background.g, theme.background.b, 0.65)
 
-            border.width: 1
-            border.color: Qt.rgba(1, 1, 1, 0.08)
+            border.width: 2
+            border.color: theme.border
 
             layer.enabled: true
             layer.smooth: true
@@ -403,7 +498,7 @@ ShellRoot {
                                 Text {
                                     anchors.centerIn: parent
 
-                                    text: "󰂚"
+                                    text: getIcon(appName, appIcon, summary, body)
 
                                     color: theme.accent
 
@@ -485,6 +580,14 @@ ShellRoot {
                             hoverEnabled: true
 
                             cursorShape: Qt.PointingHandCursor
+
+                            onClicked: {
+                                makoInvoke.invoke(makoId)
+                                let d = Object.assign({}, dismissedIds);
+                                d[makoId] = true;
+                                dismissedIds = d;
+                                notifModel.remove(index)
+                            }
                         }
                     }
 
@@ -573,6 +676,11 @@ ShellRoot {
                         cursorShape: Qt.PointingHandCursor
 
                         onClicked: {
+                            let d = Object.assign({}, dismissedIds);
+                            for (let i = 0; i < notifModel.count; i++) {
+                                d[notifModel.get(i).makoId] = true;
+                            }
+                            dismissedIds = d;
                             makoDismissAll.running = true
                             notifModel.clear()
                         }

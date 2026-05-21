@@ -6,12 +6,11 @@
 
 [![Quickshell](https://img.shields.io/badge/Framework-Quickshell-ff69b4?style=for-the-badge&logo=qt)](https://github.com/outfoxxed/quickshell)
 [![Mako](https://img.shields.io/badge/Integration-Mako-blue?style=for-the-badge&logo=linux)](https://github.com/emersion/mako)
-[![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)](LICENSE)
 [![User](https://img.shields.io/badge/User-Azeem-purple?style=for-the-badge)](https://github.com/Azeem)
 
 ---
 
-[Features](#-key-features) • [Installation](#-installation) • [Theming](#-theming) • [Configuration](#-configuration)
+[Features](#-key-features) • [Installation](#-installation) • [Theming](#-theming) • [Configuration](#-configuration) • [Bulk Actions](#-bulk-actions) • [Responsive Design](#-responsive-design) • [Architecture](#-architecture) • [Contributing](#-contributing)
 
 </div>
 
@@ -27,6 +26,8 @@ Featuring a stunning glassmorphic design, smooth animations, and real-time D-Bus
 
 -   **💎 Glassmorphism UI:** Translucent backgrounds with soft borders and subtle gradients for a modern look.
 -   **⚡ Real-time Updates:** Instantly listens to D-Bus for new notifications and updates the view without lag.
+-   **🕒 Intelligent Timing:** Displays accurate relative time (e.g., "5m ago") for new messages, with automatic updates every 30 seconds.
+-   **🖼️ Smart Icon Mapping:** Automatically detects the application (Firefox, Discord, Spotify, Facebook, etc.) and displays a relevant Nerd Font icon.
 -   **📜 Persistent History:** Seamlessly pulls history from Mako, ensuring you never miss a message.
 -   **🎨 Dynamic Theming:** Automatically synchronizes with the **Omarchy** theme engine, adapting colors in real-time.
 -   **🎭 Fluid Animations:** Powered by QtQuick's animation engine for bouncy scales and smooth fades.
@@ -72,10 +73,64 @@ The Notification Center reads its color palette from `~/.config/omarchy/current/
 | **Foreground** | `#cdd6f4` | Primary text color. |
 | **Surface** | `#1e1e2e` | Individual notification item background. |
 
+### 🌬️ Enabling Blur
+
+Since Quickshell 0.2.1 relies on compositor-side blur, you should add a layer rule to your compositor configuration.
+
+**For Hyprland:**
+Add the following to your `hyprland.conf`:
+```bash
+layerrule = blur, notifications-menu
+layerrule = ignorealpha 0.5, notifications-menu
+```
+
 ---
+## ⚙️ Configuration
+The Notification Center can be customized through the `config.toml` file. Here are some of the configurable options:
 
+| Property | Default Value | Description |
+| :--- | :--- | :--- |
+| **Max Notifications** | `100` | The maximum number of notifications to display at once. |
+| **History Size** | `100` | The maximum number of notifications to store in history. |
+| **History File** | `~/.config/mako/history` | The path to the Mako history file. |
+| **Theme** | `~/.config/omarchy/current/theme` | The path to the theme directory. |
+
+---
+## 🧹 Bulk Actions
+Clicking the "Dismiss All" button will send a D-Bus command to Mako to clear all notifications, ensuring a clean slate.
+
+```bashbash
+dbus-send --session --dest=org.freedesktop.Notifications --type=method_call /org/freedesktop/Notifications org.freedesktop.Notifications.CloseAll
+```
+---
+## 📱 Responsive Design
+The Notification Center is designed to be centered on the screen and can show
+a long history of notifications. It provides a built-in scrolling feature to
+handle many notifications efficiently.
+```qml
+ScrollView {
+    width: 400
+    height: 300
+    contentWidth: parent.width
+    contentHeight: notificationList.height
+    ListView {
+        id: notificationList
+        width: parent.width - 20
+        height: parent.height - 20
+        anchors.centerIn: parent
+        spacing: 10
+        clip: true
+        model: notifModel
+    }
+}
+```
+---
 ## 🧩 Architecture
-
+The Notification Center consists of three main components:
+1. **notificationWatcher**: A Python script that listens to D-Bus for new notifications and updates the QML UI in real-time.
+2. **makoHistory**: A Python script that fetches the notification history from Mako and populates the UI on startup.
+3. **themeLoader**: A Python script that monitors the Omarchy theme file for changes and updates the
+UI colors accordingly.
 ```mermaid
 graph TD
     DBus[D-Bus Notifications] -->|Monitor| Watcher[notificationWatcher]
@@ -86,19 +141,9 @@ graph TD
     Theme -->|Style| UI
     UI -->|IPC| Toggle[Toggle Visibility]
 ```
+---
+## 🧑‍💻 Contributing
+Contributions are welcome! Please fork the repository and submit a pull request with your improvements or bug
+fixes. For major changes, please open an issue first to discuss what you would like to change.
 
 ---
-
-<!-- ## 📜 License
-
-This project is licensed under the **MIT License**. Feel free to use, modify, and distribute it as you see fit. -->
-
----
-
-<!-- <div align="center">
-
-**Made with ❤️ by [Azeem](https://github.com/Azeem)**
-
-*Transforming notifications into an art form.*
-
-</div> -->
